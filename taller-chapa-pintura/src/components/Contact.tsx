@@ -1,10 +1,8 @@
-
 "use client";
 
 import { ApiResponse, ContactFormData } from "@/types";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-
 
 const INITIAL_FORM: ContactFormData = {
   fullName: "",
@@ -16,29 +14,26 @@ const INITIAL_FORM: ContactFormData = {
   date: "",
 };
 
+const getLocalDate = () => {
+  const today = new Date();
+
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+
 const Contact = () => {
   const [form, setForm] = useState<ContactFormData>(INITIAL_FORM);
   const [loading, setLoading] = useState(false);
-  const [minDate, setMinDate] = useState("");
   const [status, setStatus] = useState<{
     type: "success" | "error";
     message: string;
   } | null>(null);
 
-  // Evita solicitudes duplicadas antes de que React actualice el estado.
   const isSubmitting = useRef(false);
-
-  useEffect(() => {
-    const today = new Date();
-
-    const localDate = [
-      today.getFullYear(),
-      String(today.getMonth() + 1).padStart(2, "0"),
-      String(today.getDate()).padStart(2, "0"),
-    ].join("-");
-
-    setMinDate(localDate);
-  }, []);
+  const minDate = getLocalDate();
 
   const isBudget = form.asunto === "presupuesto";
 
@@ -87,10 +82,9 @@ const Contact = () => {
         body: JSON.stringify(payload),
       });
 
-      // El servidor podría responder con algo que no sea JSON.
-      const result = (await response.json().catch(() => null)) as
-        | ApiResponse
-        | null;
+      const result = (await response
+        .json()
+        .catch(() => null)) as ApiResponse | null;
 
       if (!response.ok || result?.success !== true) {
         const fieldErrors = result?.fields
@@ -154,7 +148,6 @@ const Contact = () => {
           aria-busy={loading}
           className="flex flex-col gap-5 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5 shadow-xl sm:p-8"
         >
-          {/* Honeypot: campo oculto para detectar bots. */}
           <div
             aria-hidden="true"
             className="absolute -left-[10000px] h-px w-px overflow-hidden"
@@ -240,9 +233,7 @@ const Contact = () => {
             >
               <option value="presupuesto">Presupuesto</option>
               <option value="restauracion">Restauración</option>
-              <option value="garantia del trabajo">
-                Garantía del trabajo
-              </option>
+              <option value="garantia del trabajo">Garantía del trabajo</option>
               <option value="reclamos en general">Reclamos en general</option>
             </select>
           </div>
@@ -250,9 +241,9 @@ const Contact = () => {
           {isBudget && (
             <div className="flex flex-col gap-5 rounded-2xl border border-yellow-400/20 bg-yellow-400/5 p-4 sm:p-5">
               <p className="text-sm leading-6 text-neutral-300">
-                Para solicitar un presupuesto, completá tus datos para
-                coordinar una visita. La fecha es una preferencia, no una
-                confirmación del turno.
+                Para solicitar un presupuesto, completá tus datos para coordinar
+                una visita. La fecha es una preferencia, no una confirmación del
+                turno.
               </p>
 
               <div className="flex flex-col">
@@ -282,7 +273,7 @@ const Contact = () => {
                   id="date"
                   name="date"
                   type="date"
-                  min={minDate || undefined}
+                  min={minDate}
                   value={form.date}
                   onChange={handleChange}
                   required

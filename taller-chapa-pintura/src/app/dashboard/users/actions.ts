@@ -1,24 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 
 import { requireRole, getCurrentUser } from "@/lib/auth/dal";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-const createUserSchema = z.object({
-  full_name: z
-    .string()
-    .trim()
-    .min(2, "Ingresá un nombre de al menos 2 caracteres.")
-    .max(100),
-  email: z.string().trim().toLowerCase().email("Ingresá un email válido."),
-  role: z.enum(["MANAGER", "STAFF"]),
-});
-
-const userIdSchema = z.string().uuid("Usuario inválido.");
-
-const roleSchema = z.enum(["MANAGER", "STAFF"]);
+import {
+  createUserSchema,
+  roleSchema,
+  toggleUserStatusSchema,
+  userIdSchema,
+} from "@/lib/validation/users";
 
 type ActionState = {
   status: "idle" | "success" | "error";
@@ -143,12 +134,11 @@ export async function toggleUserStatusAction(
   await requireRole(["OWNER"]);
 
   const userId = userIdSchema.safeParse(formData.get("userId"));
-  const isActiveValue = formData.get("is_active");
+  const isActiveValue = toggleUserStatusSchema.safeParse(
+    formData.get("is_active"),
+  );
 
-  if (
-    !userId.success ||
-    (isActiveValue !== "true" && isActiveValue !== "false")
-  ) {
+  if (!userId.success || !isActiveValue.success) {
     return errorState("Los datos enviados no son válidos.");
   }
 
@@ -174,7 +164,7 @@ export async function toggleUserStatusAction(
     return errorState("No se puede modificar el estado del propietario.");
   }
 
-  const isActive = isActiveValue === "true";
+  const isActive = isActiveValue.data === "true";
 
   const { error } = await supabase
     .from("profiles")

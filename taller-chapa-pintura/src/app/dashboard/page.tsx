@@ -55,9 +55,20 @@ export default async function DashboardPage() {
             </h3>
 
             <p className="mt-2 text-sm text-gray-500">
-              Desde este panel vas a poder administrar clientes, vehículos,
-              trabajos, inventario y finanzas.
+              Administrá clientes, vehículos, trabajos, inventario y finanzas.
             </p>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Link
+                href="/dashboard/clients"
+                className="rounded-xl border border-gray-200 p-5 transition hover:border-gray-400 hover:bg-gray-50"
+              >
+                <h4 className="font-semibold text-gray-900">Clientes</h4>
+                <p className="mt-2 text-sm text-gray-500">
+                  Consultar y administrar clientes del taller.
+                </p>
+              </Link>
+            </div>
           </div>
         </div>
       </section>

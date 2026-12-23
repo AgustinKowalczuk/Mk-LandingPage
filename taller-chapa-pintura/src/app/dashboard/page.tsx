@@ -68,6 +68,15 @@ export default async function DashboardPage() {
                   Consultar y administrar clientes del taller.
                 </p>
               </Link>
+              <Link
+                href="/dashboard/vehicles"
+                className="rounded-xl border border-gray-200 p-5 transition hover:border-gray-400 hover:bg-gray-50"
+              >
+                <h4 className="font-semibold text-gray-900">Vehículos</h4>
+                <p className="mt-2 text-sm text-gray-500">
+                  Consultar y administrar vehículos del taller.
+                </p>
+              </Link>
             </div>
           </div>
         </div>

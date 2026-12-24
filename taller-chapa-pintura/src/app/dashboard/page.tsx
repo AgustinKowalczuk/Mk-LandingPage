@@ -22,7 +22,7 @@ export default async function DashboardPage() {
           {profile.role === "OWNER" && (
             <Link
               href="/dashboard/users"
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium transition hover:bg-gray-100"
+              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium transition hover:bg-gray-100  text-gray-200 bg-gray-700"
             >
               Gestionar usuarios
             </Link>
@@ -31,7 +31,7 @@ export default async function DashboardPage() {
           <form action={logoutAction}>
             <button
               type="submit"
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium transition hover:bg-gray-100"
+              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium transition hover:bg-gray-100  text-gray-200 bg-gray-700"
             >
               Cerrar sesión
             </button>

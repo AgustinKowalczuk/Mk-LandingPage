@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   createAdminClient: vi.fn(),
   revalidatePath: vi.fn(),
-  inviteUserByEmail: vi.fn(),
+  createUser: vi.fn(),
   deleteUser: vi.fn(),
   insert: vi.fn(),
   maybeSingle: vi.fn(),
@@ -48,7 +48,7 @@ function setupAdminClient() {
   mocks.createAdminClient.mockReturnValue({
     auth: {
       admin: {
-        inviteUserByEmail: mocks.inviteUserByEmail,
+        createUser: mocks.createUser,
         deleteUser: mocks.deleteUser,
       },
     },
@@ -73,7 +73,7 @@ describe("User Server Actions", () => {
     mocks.requireRole.mockResolvedValue({});
     mocks.getCurrentUser.mockResolvedValue({ id: actorId });
 
-    mocks.inviteUserByEmail.mockResolvedValue({
+    mocks.createUser.mockResolvedValue({
       data: { user: { id: targetId } },
       error: null,
     });
@@ -111,9 +111,10 @@ describe("User Server Actions", () => {
 
       expect(result.status).toBe("error");
       expect(mocks.createAdminClient).not.toHaveBeenCalled();
+      expect(mocks.createUser).not.toHaveBeenCalled();
     });
 
-    it("invites the user and creates their profile", async () => {
+    it("creates the account, profile and activation code", async () => {
       const result = await createUserAction(
         { status: "idle", message: "" },
         createFormData({
@@ -123,29 +124,47 @@ describe("User Server Actions", () => {
         }),
       );
 
-      expect(result).toEqual({
-        status: "success",
-        message: "Invitación enviada a test@example.com.",
+      expect(result.status).toBe("success");
+      expect(result.message).toBe(
+        "Usuario creado. Compartí el código de activación con test@example.com.",
+      );
+      expect(result.activationCode).toMatch(
+        /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/,
+      );
+
+      expect(mocks.createUser).toHaveBeenCalledWith({
+        email: "test@example.com",
+        email_confirm: true,
+        user_metadata: { full_name: "Test User" },
       });
 
-      expect(mocks.inviteUserByEmail).toHaveBeenCalledWith("test@example.com", {
-        data: { full_name: "Test User" },
-      });
+      expect(mocks.insert).toHaveBeenCalledTimes(2);
 
-      expect(mocks.insert).toHaveBeenCalledWith({
+      expect(mocks.insert).toHaveBeenNthCalledWith(1, {
         id: targetId,
         full_name: "Test User",
         role: "STAFF",
         is_active: true,
       });
 
+      const activationInsert = mocks.insert.mock.calls[1][0];
+
+      expect(activationInsert).toMatchObject({
+        user_id: targetId,
+      });
+      expect(activationInsert.code_hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(activationInsert.expires_at).toBeDefined();
+      expect(new Date(activationInsert.expires_at).getTime()).toBeGreaterThan(
+        Date.now(),
+      );
+
       expect(mocks.revalidatePath).toHaveBeenCalledWith("/dashboard/users");
     });
 
     it("handles an existing email", async () => {
-      mocks.inviteUserByEmail.mockResolvedValue({
+      mocks.createUser.mockResolvedValue({
         data: { user: null },
-        error: { message: "User already exists" },
+        error: { message: "User already exists", code: "email_exists" },
       });
 
       const result = await createUserAction(
@@ -161,10 +180,11 @@ describe("User Server Actions", () => {
         "Ya existe una cuenta registrada con ese email.",
       );
       expect(mocks.insert).not.toHaveBeenCalled();
+      expect(mocks.deleteUser).not.toHaveBeenCalled();
     });
 
-    it("deletes the invited account if profile creation fails", async () => {
-      mocks.insert.mockResolvedValue({
+    it("deletes the account if profile creation fails", async () => {
+      mocks.insert.mockResolvedValueOnce({
         error: { message: "Database error" },
       });
 
@@ -178,6 +198,35 @@ describe("User Server Actions", () => {
       );
 
       expect(result.status).toBe("error");
+      expect(result.message).toBe(
+        "No se pudo crear el perfil. La cuenta fue cancelada.",
+      );
+      expect(mocks.deleteUser).toHaveBeenCalledWith(targetId);
+      expect(mocks.insert).toHaveBeenCalledTimes(1);
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    });
+
+    it("deletes the account if activation code creation fails", async () => {
+      mocks.insert
+        .mockResolvedValueOnce({ error: null })
+        .mockResolvedValueOnce({
+          error: { message: "Activation code insert failed" },
+        });
+
+      const result = await createUserAction(
+        { status: "idle", message: "" },
+        createFormData({
+          full_name: "Test User",
+          email: "test@example.com",
+          role: "STAFF",
+        }),
+      );
+
+      expect(result.status).toBe("error");
+      expect(result.message).toBe(
+        "No se pudo generar el código. La cuenta fue cancelada.",
+      );
+      expect(mocks.insert).toHaveBeenCalledTimes(2);
       expect(mocks.deleteUser).toHaveBeenCalledWith(targetId);
       expect(mocks.revalidatePath).not.toHaveBeenCalled();
     });
@@ -296,78 +345,9 @@ describe("User Server Actions", () => {
     });
 
     it.each([
-      ["true", true, "Usuario activado correctamente."],
-      ["false", false, "Usuario desactivado correctamente."],
-    ])("updates user status to %s", async (value, expected, message) => {
-      const result = await toggleUserStatusAction(
-        { status: "idle", message: "" },
-        createFormData({
-          userId: targetId,
-          is_active: value,
-        }),
-      );
-
-      expect(result).toEqual({
-        status: "success",
-        message,
-      });
-
-      expect(mocks.updateEq).toHaveBeenCalledWith("id", targetId);
-      expect(mocks.revalidatePath).toHaveBeenCalledWith("/dashboard/users");
-    });
-  });
-
-  describe("toggleUserStatusAction", () => {
-    it("rejects invalid status values", async () => {
-      const result = await toggleUserStatusAction(
-        { status: "idle", message: "" },
-        createFormData({
-          userId: targetId,
-          is_active: "yes",
-        }),
-      );
-
-      expect(result.status).toBe("error");
-      expect(mocks.getCurrentUser).not.toHaveBeenCalled();
-    });
-
-    it("prevents deactivating the current user", async () => {
-      const result = await toggleUserStatusAction(
-        { status: "idle", message: "" },
-        createFormData({
-          userId: actorId,
-          is_active: "false",
-        }),
-      );
-
-      expect(result.message).toBe("No podés desactivar tu propio usuario.");
-      expect(mocks.updateEq).not.toHaveBeenCalled();
-    });
-
-    it("prevents changing the OWNER status", async () => {
-      mocks.maybeSingle.mockResolvedValue({
-        data: { role: "OWNER" },
-        error: null,
-      });
-
-      const result = await toggleUserStatusAction(
-        { status: "idle", message: "" },
-        createFormData({
-          userId: targetId,
-          is_active: "false",
-        }),
-      );
-
-      expect(result.message).toBe(
-        "No se puede modificar el estado del propietario.",
-      );
-      expect(mocks.updateEq).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ["true", true, "Usuario activado correctamente."],
-      ["false", false, "Usuario desactivado correctamente."],
-    ])("updates user status to %s", async (value, expected, message) => {
+      ["true", "Usuario activado correctamente."],
+      ["false", "Usuario desactivado correctamente."],
+    ])("updates user status to %s", async (value, message) => {
       const result = await toggleUserStatusAction(
         { status: "idle", message: "" },
         createFormData({

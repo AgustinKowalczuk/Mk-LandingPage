@@ -7,11 +7,13 @@ import {
   createUserAction,
   updateUserRoleAction,
   toggleUserStatusAction,
+  regenerateUserActivationCodeAction,
 } from "./actions";
 
 type ActionState = {
   status: "idle" | "success" | "error";
   message: string;
+  activationCode?: string;
 };
 
 const initialState: ActionState = {
@@ -44,7 +46,8 @@ function CreateUserForm() {
     <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-gray-900">Crear usuario</h2>
       <p className="mt-1 text-sm text-gray-500">
-        Se enviará una invitación por correo para configurar su contraseña.
+        Creá el acceso del empleado y compartile su código de activación
+        personalmente o por WhatsApp.
       </p>
 
       <form action={formAction} className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -90,10 +93,39 @@ function CreateUserForm() {
             disabled={pending}
             className="rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {pending ? "Enviando invitación..." : "Crear usuario"}
+            {pending ? "Creando usuario..." : "Crear usuario"}
           </button>
 
           <ActionMessage state={state} />
+
+          {state.activationCode && (
+            <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-5">
+              <h3 className="font-semibold text-amber-950">
+                Código de activación
+              </h3>
+
+              <p className="mt-1 text-sm text-amber-900">
+                Compartí este código con el empleado. Solo se muestra en esta
+                pantalla y vence en 24 horas.
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <code className="rounded-lg border border-amber-200 bg-white px-4 py-3 text-xl font-bold tracking-widest text-gray-900">
+                  {state.activationCode}
+                </code>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigator.clipboard.writeText(state.activationCode!)
+                  }
+                  className="rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-700"
+                >
+                  Copiar código
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </form>
     </section>
@@ -193,7 +225,61 @@ function UserRow({ user }: { user: ManagedUser }) {
 
       <ActionMessage state={roleState} />
       <ActionMessage state={statusState} />
+      {!isOwner && <RegenerateActivationCodeForm userId={user.id} />}
     </article>
+  );
+}
+
+function RegenerateActivationCodeForm({ userId }: { userId: string }) {
+  const [state, formAction, pending] = useActionState(
+    regenerateUserActivationCodeAction,
+    initialState,
+  );
+
+  return (
+    <div className="mt-3">
+      <form action={formAction}>
+        <input type="hidden" name="userId" value={userId} />
+
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+        >
+          {pending ? "Generando..." : "Regenerar código"}
+        </button>
+      </form>
+
+      <ActionMessage state={state} />
+
+      {state.activationCode && (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm font-medium text-amber-950">
+            Nuevo código de activación
+          </p>
+
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <code className="rounded bg-white px-3 py-2 font-bold tracking-widest text-gray-900">
+              {state.activationCode}
+            </code>
+
+            <button
+              type="button"
+              onClick={() =>
+                navigator.clipboard.writeText(state.activationCode!)
+              }
+              className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-semibold text-white hover:bg-gray-700"
+            >
+              Copiar
+            </button>
+          </div>
+
+          <p className="mt-2 text-xs text-amber-900">
+            Vence en 24 horas. El código anterior ya no funciona.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

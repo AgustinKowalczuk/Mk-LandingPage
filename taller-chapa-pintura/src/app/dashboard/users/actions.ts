@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash, randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { requireRole, getCurrentUser } from "@/lib/auth/dal";
@@ -14,6 +15,7 @@ import {
 type ActionState = {
   status: "idle" | "success" | "error";
   message: string;
+  activationCode?: string;
 };
 
 const errorState = (message: string): ActionState => ({
@@ -21,10 +23,28 @@ const errorState = (message: string): ActionState => ({
   message,
 });
 
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateActivationCode() {
+  const rawCode = Array.from(
+    { length: 12 },
+    () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)],
+  ).join("");
+
+  return `${rawCode.slice(0, 4)}-${rawCode.slice(4, 8)}-${rawCode.slice(8)}`;
+}
+
+function hashActivationCode(code: string) {
+  return createHash("sha256")
+    .update(code.replace(/-/g, "").toUpperCase())
+    .digest("hex");
+}
+
 export async function createUserAction(
   _previousState: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  // Only the owner can create employee accounts.
   await requireRole(["OWNER"]);
 
   const parsed = createUserSchema.safeParse({
@@ -42,36 +62,123 @@ export async function createUserAction(
   const { full_name, email, role } = parsed.data;
   const supabase = createAdminClient();
 
-  const { data: invitation, error: invitationError } =
-    await supabase.auth.admin.inviteUserByEmail(email, {
-      data: { full_name },
+  const { data: created, error: createError } =
+    await supabase.auth.admin.createUser({
+      email,
+      email_confirm: true,
+      user_metadata: { full_name },
     });
 
-  if (invitationError || !invitation.user) {
+  if (createError || !created.user) {
+    console.error("[createUserAction] Account creation failed:", {
+      message: createError?.message,
+      code: createError?.code,
+      status: createError?.status,
+    });
+
+    if (
+      createError?.code === "email_exists" ||
+      createError?.message.toLowerCase().includes("already")
+    ) {
+      return errorState("Ya existe una cuenta registrada con ese email.");
+    }
+
     return errorState(
-      invitationError?.message.includes("already")
-        ? "Ya existe una cuenta registrada con ese email."
-        : "No se pudo enviar la invitación. Verificá la configuración de correo de Supabase.",
+      "No se pudo crear la cuenta. Revisá los registros del servidor.",
     );
   }
 
+  const userId = created.user.id;
+
   const { error: profileError } = await supabase.from("profiles").insert({
-    id: invitation.user.id,
+    id: userId,
     full_name,
     role,
     is_active: true,
   });
 
   if (profileError) {
-    await supabase.auth.admin.deleteUser(invitation.user.id);
+    await supabase.auth.admin.deleteUser(userId);
+    console.error("[createUserAction] Profile creation failed:", profileError);
     return errorState("No se pudo crear el perfil. La cuenta fue cancelada.");
+  }
+
+  const activationCode = generateActivationCode();
+  const codeHash = hashActivationCode(activationCode);
+
+  const { error: activationError } = await supabase
+    .from("user_activation_codes")
+    .insert({
+      user_id: userId,
+      code_hash: codeHash,
+      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    });
+
+  if (activationError) {
+    await supabase.auth.admin.deleteUser(userId);
+    console.error("[createUserAction] Activation code creation failed:", {
+      message: activationError.message,
+      code: activationError.code,
+    });
+    return errorState("No se pudo generar el código. La cuenta fue cancelada.");
   }
 
   revalidatePath("/dashboard/users");
 
   return {
     status: "success",
-    message: `Invitación enviada a ${email}.`,
+    message: `Usuario creado. Compartí el código de activación con ${email}.`,
+    activationCode,
+  };
+}
+
+export async function regenerateUserActivationCodeAction(
+  _previousState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  // Only the owner can regenerate pending employee activation codes.
+  await requireRole(["OWNER"]);
+
+  const userId = userIdSchema.safeParse(formData.get("userId"));
+
+  if (!userId.success) {
+    return errorState("El usuario seleccionado no es válido.");
+  }
+
+  const activationCode = generateActivationCode();
+  const codeHash = hashActivationCode(activationCode);
+  const supabase = createAdminClient();
+
+  const { data: replaced, error } = await supabase.rpc(
+    "replace_user_activation_code",
+    {
+      p_user_id: userId.data,
+      p_code_hash: codeHash,
+      p_expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    },
+  );
+
+  if (error) {
+    console.error("[regenerateUserActivationCodeAction] Failed:", {
+      message: error.message,
+      code: error.code,
+    });
+
+    return errorState("No se pudo regenerar el código.");
+  }
+
+  if (!replaced) {
+    return errorState(
+      "Esta cuenta ya fue activada o no permite regenerar códigos.",
+    );
+  }
+
+  revalidatePath("/dashboard/users");
+
+  return {
+    status: "success",
+    message: "Nuevo código generado. El anterior quedó invalidado.",
+    activationCode,
   };
 }
 
@@ -79,6 +186,7 @@ export async function updateUserRoleAction(
   _previousState: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  // Only the owner can change employee roles.
   await requireRole(["OWNER"]);
 
   const userId = userIdSchema.safeParse(formData.get("userId"));
@@ -131,6 +239,7 @@ export async function toggleUserStatusAction(
   _previousState: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  // Only the owner can activate or deactivate employee accounts.
   await requireRole(["OWNER"]);
 
   const userId = userIdSchema.safeParse(formData.get("userId"));

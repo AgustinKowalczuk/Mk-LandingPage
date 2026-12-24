@@ -16,7 +16,7 @@ export function LoginForm() {
   return (
     <form action={formAction} className="space-y-5">
       <div>
-        <label htmlFor="email" className="mb-2 block text-sm font-medium">
+        <label htmlFor="email" className="mb-2 block text-sm font-medium text-gray-900">
           Email
         </label>
         <input
@@ -25,13 +25,13 @@ export function LoginForm() {
           type="email"
           autoComplete="email"
           required
-          className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+          className="w-full rounded-lg border border-gray-800 px-4 py-3 outline-none focus:border-black text-gray-800"
           placeholder="nombre@ejemplo.com"
         />
       </div>
 
       <div>
-        <label htmlFor="password" className="mb-2 block text-sm font-medium">
+        <label htmlFor="password" className="mb-2 block text-sm font-medium text-gray-900 ">
           Contraseña
         </label>
         <input
@@ -40,7 +40,7 @@ export function LoginForm() {
           type="password"
           autoComplete="current-password"
           required
-          className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+          className="w-full rounded-lg border border-gray-800 px-4 py-3 outline-none focus:border-black text-gray-800"
           placeholder="Tu contraseña"
         />
       </div>
